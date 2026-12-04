@@ -86,6 +86,9 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
           SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}
           SCRIPT: |
+            set -e
+            exec 8> /run/lock/server-deploy.lock
+            flock 8
             cd ${{ secrets.DEPLOY_PATH }}
             git pull
             docker compose pull
