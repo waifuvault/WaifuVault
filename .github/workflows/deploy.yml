@@ -6,6 +6,15 @@ on:
     types: [ completed ]
     branches: [ main ]
 
+env:
+  SSH_TO_SERVER: |
+    set -eu
+    apk add -q --no-cache openssh-client-default
+    umask 077
+    printf "%s\n" "$SSH_KEY" > /tmp/key
+    printf "%s\n" "$KNOWN_HOSTS" > /tmp/known_hosts
+    ssh -i /tmp/key -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/known_hosts -o HostKeyAlias=prod -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -p 1222 "$SERVER" "$SCRIPT"
+
 jobs:
   build-images:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
@@ -36,13 +45,12 @@ jobs:
 
       - name: Fetch frontend .env from server
         if: matrix.service == 'frontend'
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.SERVER_SSH_KEY }}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p 1222 ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
-          scp -P 1222 -i ~/.ssh/deploy_key ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.DEPLOY_PATH }}/frontend/waifu-vault/.env frontend/waifu-vault/.env
-          rm -f ~/.ssh/deploy_key
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}
+          SCRIPT: cat ${{ secrets.DEPLOY_PATH }}/frontend/waifu-vault/.env
+        run: docker run --rm -e SSH_KEY -e KNOWN_HOSTS -e SERVER -e SCRIPT alpine:edge sh -c "$SSH_TO_SERVER" > frontend/waifu-vault/.env
 
       - name: Lowercase image name
         run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
@@ -73,14 +81,13 @@ jobs:
     environment: production
     steps:
       - name: Deploy to server
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          port: 1222
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          script: |
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}
+          SCRIPT: |
             cd ${{ secrets.DEPLOY_PATH }}
             git pull
             docker compose pull
             docker compose up -d --remove-orphans
+        run: docker run --rm -e SSH_KEY -e KNOWN_HOSTS -e SERVER -e SCRIPT alpine:edge sh -c "$SSH_TO_SERVER"
