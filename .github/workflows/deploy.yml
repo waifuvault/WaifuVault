@@ -9,6 +9,9 @@ on:
 env:
   SSH_TO_SERVER: |
     set -eu
+    sed "/^nameserver 168.63.129.16\$/d; /^search/d" /etc/resolv.conf > /tmp/resolv.conf
+    grep -q "^nameserver" /tmp/resolv.conf || echo "nameserver 127.0.0.53" >> /tmp/resolv.conf
+    cat /tmp/resolv.conf > /etc/resolv.conf
     apk add -q --no-cache openssh-client-default
     umask 077
     printf "%s\n" "$SSH_KEY" > /tmp/key
@@ -43,6 +46,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Connect to Twingate
+        if: matrix.service == 'frontend'
+        uses: twingate/github-action@v1
+        with:
+          service-key: ${{ secrets.TWINGATE_SERVICE_KEY }}
+
       - name: Fetch frontend .env from server
         if: matrix.service == 'frontend'
         env:
@@ -50,7 +59,7 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
           SERVER: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}
           SCRIPT: cat ${{ secrets.DEPLOY_PATH }}/frontend/waifu-vault/.env
-        run: docker run --rm -e SSH_KEY -e KNOWN_HOSTS -e SERVER -e SCRIPT alpine:edge sh -c "$SSH_TO_SERVER" > frontend/waifu-vault/.env
+        run: docker run --rm --network host -e SSH_KEY -e KNOWN_HOSTS -e SERVER -e SCRIPT alpine:edge sh -c "$SSH_TO_SERVER" > frontend/waifu-vault/.env
 
       - name: Lowercase image name
         run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
@@ -80,6 +89,11 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Connect to Twingate
+        uses: twingate/github-action@v1
+        with:
+          service-key: ${{ secrets.TWINGATE_SERVICE_KEY }}
+
       - name: Deploy to server
         env:
           SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
@@ -93,4 +107,4 @@ jobs:
             git pull
             docker compose pull
             docker compose up -d --remove-orphans
-        run: docker run --rm -e SSH_KEY -e KNOWN_HOSTS -e SERVER -e SCRIPT alpine:edge sh -c "$SSH_TO_SERVER"
+        run: docker run --rm --network host -e SSH_KEY -e KNOWN_HOSTS -e SERVER -e SCRIPT alpine:edge sh -c "$SSH_TO_SERVER"
